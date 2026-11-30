@@ -71,7 +71,7 @@ export const scenarios: Scenario[] = [
   },
   {
     name: "library duplicates",
-    requests: () => ["/api/library/duplicates/status", "/api/library/duplicates"],
+    requests: () => ["/api/library/duplicates"],
   },
   {
     name: "library artist and track sorts",

@@ -55,6 +55,14 @@
     "bytes": 127588,
     "scans": []
   },
+  "library duplicates": {
+    "queries": {
+      "cold": 5,
+      "warm": 3
+    },
+    "bytes": 234,
+    "scans": []
+  },
   "library artist and track sorts": {
     "queries": {
       "cold": 65,

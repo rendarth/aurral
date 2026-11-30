@@ -52,6 +52,7 @@ const SearchResultsPage = lazy(routeModules.search);
 const DiscoverPage = lazy(routeModules.discover);
 const ShowsPage = lazy(routeModules.shows);
 const LibraryPage = lazy(routeModules.library);
+const LibraryDuplicatesPage = lazy(() => import("./pages/library/LibraryDuplicatesPage"));
 const WrappedPage = lazy(routeModules.wrapped);
 const FriendPage = lazy(routeModules.friend);
 const PersonPage = lazy(routeModules.person);
@@ -340,6 +341,7 @@ const appRoutes = createRoutesFromElements(
         />
         <Route path="/album/:ref" element={<AlbumPage />} />
         <Route path="/library/album/:ref" element={<LegacyAlbumRedirect />} />
+        <Route path="/library/duplicates" element={<LibraryDuplicatesPage />} />
         <Route path="/library/artist/:artistId" element={<LibraryPage />} />
         <Route path="/library/:section?" element={<LibraryPage />} />
         <Route

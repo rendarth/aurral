@@ -10,6 +10,7 @@ import { libraryAlbumsClient } from "../clients/libraryAlbums.ts";
 import { libraryArtistsClient } from "../clients/libraryArtists.ts";
 import type { libraryArtworkClient } from "../clients/libraryArtwork.ts";
 import { libraryDownloadsClient } from "../clients/libraryDownloads.ts";
+import { libraryDuplicatesClient } from "../clients/libraryDuplicates.ts";
 import { libraryMatchesClient } from "../clients/libraryMatches.ts";
 import { libraryMiscClient } from "../clients/libraryMisc.ts";
 import { libraryTracksClient } from "../clients/libraryTracks.ts";
@@ -707,5 +708,46 @@ export const setTrackMonitoring = async (
     ),
   );
   if (!("monitored" in result)) throw new Error("Track monitoring did not change");
+  return result;
+};
+
+export type LibraryDuplicatesResponse = InferResponseType<
+  typeof libraryDuplicatesClient.duplicates.$get,
+  200
+>;
+
+export type DeleteLibraryDuplicatesResponse = InferResponseType<
+  typeof libraryDuplicatesClient.duplicates.delete.$post,
+  200
+>;
+
+export type LibraryDuplicatesStatusResponse = InferResponseType<
+  typeof libraryDuplicatesClient.duplicates.status.$get,
+  200
+>;
+
+export const getLibraryDuplicatesStatus = ({
+  signal,
+}: SignalOptions = {}): Promise<LibraryDuplicatesStatusResponse> =>
+  parseResponse(libraryDuplicatesClient.duplicates.status.$get({}, { init: { signal } }));
+
+export const getLibraryDuplicates = ({
+  signal,
+  refresh = false,
+}: SignalOptions & { refresh?: boolean } = {}): Promise<LibraryDuplicatesResponse> =>
+  parseResponse(
+    libraryDuplicatesClient.duplicates.$get(
+      { query: refresh ? { refresh: "1" } : {} },
+      { init: { signal } },
+    ),
+  );
+
+export const deleteLibraryDuplicates = async (
+  paths: string[],
+): Promise<DeleteLibraryDuplicatesResponse> => {
+  const result = await parseResponse(
+    libraryDuplicatesClient.duplicates.delete.$post({ json: { paths } }),
+  );
+  bumpLibraryPageGeneration();
   return result;
 };

@@ -61,7 +61,9 @@ export function useSectionNav() {
       const segment = inherited ? undefined : firstSegment(pathname, "/library");
       const items = [
         { id: "home", label: "Overview", path: "/library", active: segment === "" },
-        ...LIBRARY_VIEWS.filter((view) => allowed(view.permission)).map((view) => ({
+        ...LIBRARY_VIEWS.filter(
+          (view) => (!view.adminOnly || user?.role === "admin") && allowed(view.permission),
+        ).map((view) => ({
           id: view.id,
           label: view.label,
           path: view.path,

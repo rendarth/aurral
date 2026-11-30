@@ -13,6 +13,12 @@ const VIEWS = [
     path: "/library/playlists",
     permission: "accessPlaylists",
   },
+  {
+    id: "duplicates",
+    label: "Duplicates",
+    path: "/library/duplicates",
+    adminOnly: true,
+  },
 ] as const;
 
 export type LibraryViewId = (typeof VIEWS)[number]["id"] | typeof DEFAULT_LIBRARY_VIEW;
@@ -22,6 +28,7 @@ type LibraryView = {
   label: string;
   path: string;
   permission?: string;
+  adminOnly?: boolean;
 };
 
 export const LIBRARY_VIEWS: readonly LibraryView[] = VIEWS;

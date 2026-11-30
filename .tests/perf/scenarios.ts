@@ -70,6 +70,10 @@ export const scenarios: Scenario[] = [
     ],
   },
   {
+    name: "library duplicates",
+    requests: () => ["/api/library/duplicates/status", "/api/library/duplicates"],
+  },
+  {
     name: "library artist and track sorts",
     requests: () => [
       library({ kind: "artists", page: 1, pageSize: 100, sort: "plays" }),

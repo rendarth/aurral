@@ -4,13 +4,19 @@ import { artistNames } from "../../../lib/artistCredit.ts";
 import { asAppError } from "../../../lib/errors.ts";
 import { downloadTracker, type DownloadJob, type DownloadTrackInput } from "./downloadTracker.ts";
 import { flowPlaylistConfig } from "../playlists/flowPlaylistConfig.ts";
-import { tracksShareMembership } from "../playlists/playlistTracks.ts";
+import {
+  buildImportTrackIdentity,
+  recordingsConflict,
+  tracksShareMembership,
+  type PlaylistTrack,
+} from "../playlists/playlistTracks.ts";
 import {
   buildLibraryReadModel,
   findLibraryArtist,
   findLibraryTracksForAlbum,
 } from "../libraryReadModel.ts";
 import { getLibraryForArtistReferences, getLibraryTrackTitle } from "../libraryQueryService.ts";
+import { findLibraryCopies } from "../libraryTrackLookup.ts";
 import { getIndexedLibraryFile, getLibraryMediaFile } from "../libraryMediaStore.ts";
 import type { LibraryMediaFilesRow } from "../../db/rows.ts";
 import { classifyLibraryFileQuality } from "../qualityProfile.ts";
@@ -37,6 +43,8 @@ type SourceOptions = {
   targetPlaylistType?: string | null;
   downloadRoot?: string | null;
   excludeJobIds?: string[] | null;
+  copyOf?: DownloadTrackInput | null;
+  linked?: boolean;
 };
 type ReuseTrackOptions = SourceOptions & {
   existingJobId?: string | null;
@@ -52,6 +60,7 @@ type ReuseSource = {
   sourceJob?: DownloadJob | null;
   externalPath?: string;
   albumName: string | null;
+  libraryCopy?: boolean;
 };
 type LibraryReadModel = ReturnType<typeof buildLibraryReadModel>;
 type ReadArtist = LibraryReadModel["artists"][number];
@@ -254,7 +263,7 @@ async function findAurralSource(
   const candidates = [];
   for (const job of downloadTracker.getDoneByTrackName(track.trackName)) {
     if (excludeJobIds.has(String(job.id || ""))) continue;
-    if (!job.finalPath || typeof job.finalPath !== "string") continue;
+    if (!job.finalPath || typeof job.finalPath !== "string" || job.libraryCopy) continue;
     const matches =
       targetPlaylistType === "library"
         ? tracksShareLibraryMembership(track, job)
@@ -579,6 +588,55 @@ async function findLibraryFolderSource(
   return null;
 }
 
+// A metadata outage clears a job's recording, so its playlist keeps what it asked for.
+const recordingOf = (job: DownloadJob) =>
+  job.trackMbid ||
+  flowPlaylistConfig.getEntriesUsingJob(job.id).find(({ trackMbid }) => trackMbid)?.trackMbid;
+
+const isOtherRecording = (job: DownloadJob, track: DownloadTrackInput) =>
+  Boolean(track.trackMbid) && recordingsConflict({ trackMbid: recordingOf(job) }, track);
+
+export function copyServes(job: DownloadJob, track: PlaylistTrack) {
+  if (!job.libraryCopy) return true;
+  const { finalPath } = job;
+  const users = finalPath ? [job, ...downloadTracker.getDoneByFinalPath(finalPath)] : [job];
+  if (users.some((user) => isOtherRecording(user, track))) return false;
+  const asksForNew = Boolean(finalPath && track.trackMbid && !recordingOf(job));
+  return (
+    (!asksForNew && buildImportTrackIdentity(job) === buildImportTrackIdentity(track)) ||
+    findLibraryCopies(track).some(({ file }) => path.resolve(file.path) === finalPath)
+  );
+}
+
+export function nameCopy(job: DownloadJob, { trackMbid }: PlaylistTrack) {
+  if (job.libraryCopy && !job.trackMbid && trackMbid)
+    downloadTracker.updateMetadata(job.id, { trackMbid });
+}
+
+async function findCopySource(
+  _track: DownloadTrackInput,
+  { copyOf: track }: SourceOptions,
+): Promise<ReuseSource | null> {
+  if (!track) return null;
+  const readOnlyFolders = readOnlyFolderPaths();
+  for (const { file } of findLibraryCopies(track)) {
+    const sourcePath = path.resolve(file.path);
+    const external = file.source === "readonly";
+    if (external && !readOnlyFolders.some((folder) => isPathWithin(folder, sourcePath))) continue;
+    if (downloadTracker.getDoneByFinalPath(sourcePath).some((job) => isOtherRecording(job, track)))
+      continue;
+    if (!(await fileExists(sourcePath))) continue;
+    return {
+      sourceType: file.source,
+      sourcePath,
+      ...(external && { externalPath: file.path }),
+      albumName: null,
+      libraryCopy: true,
+    };
+  }
+  return null;
+}
+
 async function findFolderSource(
   track: DownloadTrackInput,
   options: SourceOptions,
@@ -589,33 +647,45 @@ async function findFolderSource(
   );
 }
 
-export async function resolveReusableTrackSource(
+type SourceLookup = (
   track: DownloadTrackInput,
-  options: SourceOptions = {},
-) {
-  const localSource = await findLocalExistingSource(track, options);
-  if (localSource) return { source: localSource, reason: null };
+  options: SourceOptions,
+) => Promise<ReuseSource | null>;
 
-  const aurralSource = await findAurralSource(track, options);
-  if (aurralSource) return { source: aurralSource, reason: null };
-  const folderSource = await findFolderSource(track, options);
-  if (folderSource) return { source: folderSource, reason: null };
+// A lookup by path or title can find another recording, which a job that
+// already plays the one it asks for must not move to.
+async function resolveSourceWith(
+  lookups: SourceLookup[],
+  track: DownloadTrackInput,
+  options: SourceOptions,
+) {
+  for (const lookup of lookups) {
+    const source = await lookup(track, options);
+    if (!source) continue;
+    const moves =
+      options.linked &&
+      recordingsConflict(getIndexedLibraryFile(source.sourcePath), options.copyOf);
+    if (!moves) return { source, reason: null };
+  }
   return { source: null, reason: "No reusable Library or read-only folder file found" };
 }
 
-export async function resolveRepairTrackSource(
+export const resolveReusableTrackSource = (
   track: DownloadTrackInput,
   options: SourceOptions = {},
-) {
-  const localSource = await findLocalExistingSource(track, options);
-  if (localSource) return { source: localSource, reason: null };
+) =>
+  resolveSourceWith(
+    [findLocalExistingSource, findAurralSource, findFolderSource, findCopySource],
+    track,
+    options,
+  );
 
-  const folderSource = await findFolderSource(track, options);
-  if (folderSource) return { source: folderSource, reason: null };
-  const aurralSource = await findAurralSource(track, options);
-  if (aurralSource) return { source: aurralSource, reason: null };
-  return { source: null, reason: "No reusable Library or read-only folder file found" };
-}
+export const resolveRepairTrackSource = (track: DownloadTrackInput, options: SourceOptions = {}) =>
+  resolveSourceWith(
+    [findLocalExistingSource, findFolderSource, findAurralSource, findCopySource],
+    track,
+    options,
+  );
 
 export async function restoreCompletedTrack(job: DownloadJob, options: RestoreOptions = {}) {
   if (job?.status !== "done") {
@@ -632,6 +702,8 @@ export async function restoreCompletedTrack(job: DownloadJob, options: RestoreOp
     ...options,
     targetPlaylistType: job.playlistType,
     excludeJobIds: [job.id],
+    copyOf: job.libraryCopy ? playlistRequest(job, job) : null,
+    linked: job.libraryCopy,
   });
   if (source) {
     const sourcePath = path.resolve(source.sourcePath);
@@ -646,6 +718,7 @@ export async function restoreCompletedTrack(job: DownloadJob, options: RestoreOp
         source.externalPath || null,
         {
           reusedLibraryFile: noPlaylistDownloadedFile(sourcePath, job.id),
+          libraryCopy: source.libraryCopy === true,
           quality: availableQuality(indexedFile(sourcePath)),
         },
       );
@@ -701,8 +774,12 @@ const sameQuality = (job: DownloadJob, quality: ReturnType<typeof classifyLibrar
   (job.qualitySampleRate ?? null) === quality.sampleRate &&
   (job.qualityBitDepth ?? null) === quality.bitDepth;
 
-const resolveReplacedFileSource: typeof resolveRepairTrackSource = async (track, options) => {
-  const source = await findLibraryFolderSource(track, options, "aurral");
+const resolveReplacedFileSource: typeof resolveRepairTrackSource = async (track, options = {}) => {
+  const { source } = await resolveSourceWith(
+    [(song, lookup) => findLibraryFolderSource(song, lookup, "aurral")],
+    track,
+    options,
+  );
   return source ? { source, reason: null } : resolveRepairTrackSource(track, options);
 };
 
@@ -983,6 +1060,13 @@ function knownIds(
   );
 }
 
+function playlistRequest(job: DownloadJob | null, track: DownloadTrackInput) {
+  if (!job || job.requestGroupId) return null;
+  if (!job.libraryCopy && !job.startedByPlaylist && job.cause?.kind !== "playlist") return null;
+  if (track.trackMbid || job.status === "saved") return track;
+  return { ...track, trackMbid: recordingOf(job) };
+}
+
 export async function reuseTrackForPlaylist(
   track: DownloadTrackInput,
   playlistType: string,
@@ -1008,10 +1092,13 @@ export async function reuseTrackForPlaylist(
       };
     }
   }
+  const existingJob = downloadTracker.getJob(options.existingJobId);
   const { source, reason } = await resolveReusableTrackSource(track, {
     ...options,
     downloadRoot,
     targetPlaylistType,
+    copyOf: targetPlaylistType === "library" ? playlistRequest(existingJob, track) : null,
+    linked: existingJob?.libraryCopy,
   });
   if (!source) return { reused: false, reason };
 
@@ -1037,10 +1124,11 @@ export async function reuseTrackForPlaylist(
     source.externalPath || null,
     {
       reusedLibraryFile: noPlaylistDownloadedFile(finalPath, jobId),
+      libraryCopy: source.libraryCopy === true,
       quality: availableQuality(library),
     },
   );
-  downloadTracker.updateMetadata(jobId, knownIds(track, source, library));
+  if (!source.libraryCopy) downloadTracker.updateMetadata(jobId, knownIds(track, source, library));
   console.log(
     `[FileReuse] Reused ${source.sourceType} track for ${playlistType}: ${track.artistName} - ${track.trackName}`,
   );

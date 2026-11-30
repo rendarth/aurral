@@ -7,6 +7,7 @@ import { libraryFolderOwner, readOnlyFolderPaths } from "./libraryFolders.ts";
 import {
   downloadTracker,
   type DownloadJob,
+  type JobFields,
   type DownloadJobState,
 } from "./downloadJobs/downloadTracker.ts";
 import {
@@ -23,6 +24,7 @@ export type QualityJob = DownloadJobState &
     DownloadJob,
     | "id"
     | "upgradeForJobId"
+    | "libraryCopy"
     | "albumMbid"
     | "artistName"
     | "trackName"
@@ -57,6 +59,11 @@ export function isAurralOwnedPath(
   return libraryFolderOwner(filePath, { readOnlyRoots }) === "aurral";
 }
 
+export const isUpgradableJob = (
+  job: JobFields<"finalPath" | "libraryCopy">,
+  readOnlyRoots?: string[],
+) => !job.libraryCopy && isAurralOwnedPath(job.finalPath, readOnlyRoots);
+
 function getJobQuality(job: QualityJob, profile: QualityProfile, readOnlyRoots: string[]) {
   const quality = {
     tier: job.qualityTier || null,
@@ -69,7 +76,7 @@ function getJobQuality(job: QualityJob, profile: QualityProfile, readOnlyRoots: 
   const qualityState: QualityState | null =
     job.status === "done" ? (owned ? getQualityState(quality, profile) : "external") : null;
   return {
-    qualityOwned: owned,
+    qualityOwned: owned && !job.libraryCopy,
     qualityState,
     qualityLabel: getQualityTier(quality.tier)?.label || "Unknown",
   };

@@ -21,9 +21,7 @@ import {
 } from "../libraryMediaStore.ts";
 
 function jobMetadata(filePath: string) {
-  const job = downloadTracker
-    .getAll()
-    .find((entry) => entry.status === "done" && path.resolve(entry.finalPath) === filePath);
+  const job = downloadTracker.getDoneByFinalPath(filePath).find((entry) => !entry.libraryCopy);
   return job
     ? {
         artistName: job.artistName,

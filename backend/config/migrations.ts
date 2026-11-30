@@ -757,6 +757,14 @@ const dropUnreadIntegrations: Migration = (db) =>
     WHERE key = 'integrations' AND json_valid(value) AND json_type(value) = 'object'
   `);
 
+const recordLibraryCopies: Migration = (db) => {
+  const hasColumn = db
+    .prepare("SELECT 1 FROM pragma_table_info('download_jobs') WHERE name = 'library_copy'")
+    .get();
+  if (!hasColumn)
+    db.exec("ALTER TABLE download_jobs ADD COLUMN library_copy INTEGER NOT NULL DEFAULT 0");
+};
+
 export const migrations: Migration[] = [
   createAurral3Schema,
   indexFinishedDownloadNames,
@@ -803,6 +811,7 @@ export const migrations: Migration[] = [
   queueDownloadsInDatabase,
   dropUnreadIntegrations,
   indexDownloadAlbumKeys,
+  recordLibraryCopies,
 ];
 
 export function migrate(db: Database.Database, steps: readonly Migration[] = migrations) {

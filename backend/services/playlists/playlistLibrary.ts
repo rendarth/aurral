@@ -9,7 +9,12 @@ import {
   type JobCause,
 } from "../downloadJobs/downloadTracker.ts";
 import { downloadWorker } from "../downloadJobs/downloadWorker.ts";
-import { jobDownloadedItsFile, reuseTrackForPlaylist } from "../downloadJobs/fileReuse.ts";
+import {
+  copyServes,
+  jobDownloadedItsFile,
+  nameCopy,
+  reuseTrackForPlaylist,
+} from "../downloadJobs/fileReuse.ts";
 import { removeLibraryMediaFiles } from "../libraryMediaStore.ts";
 import { removeSidecars } from "../libraryFiles/fileTransfer.ts";
 import { logger } from "../logger.ts";
@@ -63,7 +68,8 @@ const bestLibraryJob = (index: Map<string, DownloadJob[]>, track: PlaylistTrack)
     .filter(
       (job) =>
         tracksShareMembership(job, track) &&
-        !(job.trackMbid && track.trackMbid && job.trackMbid !== track.trackMbid),
+        !(job.trackMbid && track.trackMbid && job.trackMbid !== track.trackMbid) &&
+        copyServes(job, track),
     )
     .sort((a, b) => (STATUS_RANK[a.status] ?? 9) - (STATUS_RANK[b.status] ?? 9))[0] ?? null;
 
@@ -139,11 +145,14 @@ export async function linkTracksToLibrary(
     for (const track of tracks) {
       const referenced = downloadTracker.getJob(track.canonicalJobId);
       const existing =
-        isLibraryJob(referenced) && tracksShareMembership(referenced, track)
+        isLibraryJob(referenced) &&
+        tracksShareMembership(referenced, track) &&
+        copyServes(referenced, track)
           ? referenced
           : bestLibraryJob(index, track);
       if (existing) {
         keepFor(existing, startedByPlaylist);
+        nameCopy(existing, track);
         if (download && existing !== referenced && canRequeue(existing)) queued.add(existing.id);
         reusedJobIds.push(existing.id);
         linked.push({ ...track, canonicalJobId: existing.id });

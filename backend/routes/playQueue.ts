@@ -7,6 +7,7 @@ import type { AppEnv } from "../middleware/requestUser.ts";
 import { validate } from "../middleware/validate.ts";
 import type { DownloadJob } from "../services/downloadJobs/downloadTracker.ts";
 import { clearPlayerQueue, getPlayerQueue, savePlayerQueue } from "../services/playQueueService.ts";
+import { shownAlbumName } from "../services/playlists/playlistJobs.ts";
 import { entryForStreamPath } from "../services/queueEntry.ts";
 import { toQueueTracks } from "../services/queueTracks.ts";
 
@@ -25,7 +26,7 @@ const jobQueueTrack = (job: DownloadJob) => ({
   id: String(job.id),
   title: job.trackName || "Unknown Track",
   artist: job.artistName || "Unknown Artist",
-  album: job.albumName || "Unknown Album",
+  album: shownAlbumName(job) || "Unknown Album",
   streamPath: `/playlists/stream/${encodeURIComponent(job.id)}`,
   streamFormat:
     extname(job.finalPath || "")

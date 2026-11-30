@@ -12,6 +12,7 @@ import {
   classifyLibraryFileQuality,
   getQualityProfile,
   isAurralOwnedPath,
+  isUpgradableJob,
   type QualityJob,
   type QualityProfile,
 } from "./qualityProfile.ts";
@@ -94,7 +95,7 @@ function upgradeBlocker(
   job: QualityJob | null | undefined,
   isUnmonitored = indexUnmonitoredJobs(),
 ) {
-  if (!job?.id || job.status !== "done" || !isAurralOwnedPath(job.finalPath)) return "ineligible";
+  if (!job?.id || job.status !== "done" || !isUpgradableJob(job)) return "ineligible";
   if (getQualityState({ tier: job.qualityTier }, getQualityProfile()) === "preferred")
     return "ineligible";
   if (!hasUpgradeSource()) return "ineligible";
@@ -111,7 +112,7 @@ async function prepareQualityUpgrade(
   job: QualityJob | null | undefined,
   isUnmonitored = indexUnmonitoredJobs(),
 ) {
-  if (!job?.id || job.status !== "done" || !isAurralOwnedPath(job.finalPath)) {
+  if (!job?.id || job.status !== "done" || !isUpgradableJob(job)) {
     return { status: "ineligible" };
   }
   if (!job.qualityCheckedAt) await classifyQualityJob(job);
@@ -157,7 +158,9 @@ function listLibraryUpgradeCandidates(profile: QualityProfile) {
   const jobPaths = new Set(
     downloadTracker
       .getAll()
-      .filter((job: QualityJob) => job.status === "done" && !job.upgradeForJobId)
+      .filter(
+        (job: QualityJob) => job.status === "done" && !job.upgradeForJobId && !job.libraryCopy,
+      )
       .map((job: QualityJob) => path.resolve(job.finalPath!)),
   );
   const candidates = [];
@@ -211,10 +214,11 @@ async function listUpgradeCandidatesByAlbum({
     if (job.status !== "done" || job.upgradeForJobId) continue;
     if (owners && !owners.has(job.playlistType)) continue;
     if (!isPlaylistOwnerActive(job.playlistId || job.playlistType)) continue;
+    if (!isUpgradableJob(job, readOnlyRoots)) continue;
     const filePath = path.resolve(job.finalPath);
     if (seen.has(filePath)) continue;
     seen.add(filePath);
-    if (!isAurralOwnedPath(filePath, readOnlyRoots) || isUnmonitored(job)) continue;
+    if (isUnmonitored(job)) continue;
     collect(job.albumMbid || `job:${job.id}`, {
       owner: job.playlistType,
       add: async () => {

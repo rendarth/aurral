@@ -89,7 +89,7 @@ function getJobMetadataByPath() {
       `SELECT final_path, artist_name, album_name, track_name,
         artist_mbid, album_mbid, release_mbid, track_mbid, release_year, track_number, disc_number
        FROM download_jobs
-       WHERE status = 'done' AND final_path IS NOT NULL
+       WHERE status = 'done' AND final_path IS NOT NULL AND library_copy = 0
        ORDER BY completed_at DESC, created_at DESC`,
     )
     .all();

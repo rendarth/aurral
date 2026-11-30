@@ -5,6 +5,7 @@ import {
   type DownloadJob,
   type JobFields,
 } from "./downloadJobs/downloadTracker.ts";
+import { copyServes, nameCopy } from "./downloadJobs/fileReuse.ts";
 import { withPlaylistMutationLock } from "./downloadJobs/downloadLocks.ts";
 import { playlistManager } from "./playlists/playlistManager.ts";
 import { resolveTrackSearchContext } from "./downloadJobs/trackSearchContext.ts";
@@ -12,6 +13,7 @@ import { mapWithConcurrency } from "./discovery/helpers.ts";
 import { flowPlaylistConfig, type StaticPlaylist } from "./playlists/flowPlaylistConfig.ts";
 import {
   buildCoreTrackIdentity,
+  buildImportTrackIdentity,
   normalizePlaylistTrack,
   tracksShareMembership,
   type PlaylistTrack,
@@ -173,9 +175,40 @@ function findResolutionForTrack(
   return null;
 }
 
-function ownJobs(track: PlaylistTrack, jobs: Map<string, DownloadJob>) {
+function linkedJobFor(track: PlaylistTrack, jobs: Map<string, DownloadJob>) {
   const job = track.canonicalJobId ? jobs.get(track.canonicalJobId) : undefined;
-  return job && tracksShareMembership(job, track) ? [job] : [];
+  return job && tracksShareMembership(job, track) ? job : null;
+}
+
+const onAnotherAlbum = (job: DownloadJob, track: PlaylistTrack) =>
+  job.status === "done" &&
+  Boolean(job.albumName && track.albumName) &&
+  buildImportTrackIdentity(job) !== buildImportTrackIdentity(track) &&
+  !(job.albumMbid && job.albumMbid === track.albumMbid);
+
+function ownJobs(track: PlaylistTrack, jobs: Map<string, DownloadJob>) {
+  const job = linkedJobFor(track, jobs);
+  return job && !onAnotherAlbum(job, track) ? [job] : [];
+}
+
+// Metadata never names a recording that a linked file cannot serve.
+function servableResolution(
+  track: PlaylistTrack,
+  resolution: TrackResolution | null,
+  jobs: Map<string, DownloadJob>,
+) {
+  const job = linkedJobFor(track, jobs);
+  if (!resolution || !job) return resolution;
+  const named = applyPlaylistTrackPatch(track, resolution.resolvedTrack);
+  if (copyServes(job, { ...track, trackMbid: named.trackMbid })) {
+    nameCopy(job, named);
+    return resolution;
+  }
+  return {
+    ...resolution,
+    resolvedTrack: { ...resolution.resolvedTrack, trackMbid: null },
+    jobMetadata: { ...resolution.jobMetadata, trackMbid: null },
+  };
 }
 
 async function buildResolution(
@@ -188,7 +221,7 @@ async function buildResolution(
 
   const originalTrack = normalizePlaylistTrack(track);
   if (!originalTrack) return null;
-  const [linkedJob] = ownJobs(originalTrack, jobs);
+  const linkedJob = linkedJobFor(originalTrack, jobs);
   const jobAlbumName =
     originalTrack.albumName || originalTrack.albumMbid ? null : linkedJob?.albumName;
   const lookup = jobAlbumName ? { ...originalTrack, albumName: jobAlbumName } : originalTrack;
@@ -204,7 +237,12 @@ async function buildResolution(
     groupState.unavailable = true;
   }
 
-  const enrichedTrack = applyPlaylistTrackPatch(originalTrack, resolvedTrack);
+  const linkedTrack = {
+    ...originalTrack,
+    trackMbid:
+      originalTrack.trackMbid || (linkedJob?.status === "done" ? linkedJob.trackMbid : null),
+  };
+  const enrichedTrack = applyPlaylistTrackPatch(linkedTrack, resolvedTrack);
   const jobMetadata = {
     ...resolvedTrack,
     ...enrichedTrack,
@@ -333,8 +371,13 @@ export async function enrichStaticPlaylistMbids(
     const currentTracks = Array.isArray(currentPlaylist.tracks) ? currentPlaylist.tracks : [];
     const resolutionIndex = indexResolutions(resolutions);
     const usedResolutionIndexes = new Set<number>();
+    const jobs = new Map(staticPlaylistJobs(currentPlaylist).map((job) => [job.id, job]));
     const trackResolutions = currentTracks.map((track) =>
-      findResolutionForTrack(track, resolutions, resolutionIndex, usedResolutionIndexes),
+      servableResolution(
+        track,
+        findResolutionForTrack(track, resolutions, resolutionIndex, usedResolutionIndexes),
+        jobs,
+      ),
     );
     let playlistTracksUpdated = 0;
     const nextTracks = currentTracks.map((track, index) => {
@@ -352,7 +395,6 @@ export async function enrichStaticPlaylistMbids(
       });
     }
 
-    const jobs = new Map(staticPlaylistJobs(currentPlaylist).map((job) => [job.id, job]));
     let jobsUpdated = 0;
     const updatedJobIds = new Set<string>();
     for (const [index, track] of nextTracks.entries()) {

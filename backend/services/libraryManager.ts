@@ -513,12 +513,21 @@ async function removeLibraryDownloadJobs(
     ),
     title: normalize(track?.title),
   }));
+  const trackPaths = new Set(
+    tracks.flatMap(({ files }) =>
+      files.filter(({ source }) => source === "aurral").map((file) => path.resolve(file.path)),
+    ),
+  );
   const albumKeys = new Set([albumMbids].flat().map(normalize).filter(Boolean));
   const albumKey = albumKeys.size > 0;
   const jobs = downloadTracker.getAll();
   const removedJobIds = new Set<string | null | undefined>();
   for (const job of jobs) {
     if (job.playlistType !== "library") continue;
+    if (job.status === "done" && job.libraryCopy) {
+      if (trackPaths.has(path.resolve(job.finalPath))) removedJobIds.add(job.id);
+      continue;
+    }
     const jobTrackMbid = normalize(job.trackMbid);
     const belongsElsewhere =
       albumKey && normalize(job.albumMbid) && !albumKeys.has(normalize(job.albumMbid));

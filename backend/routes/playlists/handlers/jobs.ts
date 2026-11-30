@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { staticPlaylistJobs } from "../../../services/playlists/playlistJobs.ts";
+import { shownAlbumName, staticPlaylistJobs } from "../../../services/playlists/playlistJobs.ts";
 import { playlistOperationQueue } from "../../../services/playlists/playlistOperationQueue.ts";
 import * as v from "valibot";
 import path from "path";
@@ -44,7 +44,7 @@ import { queueQualityUpgrade } from "../../../services/qualityProfileService.ts"
 import {
   decorateJobQuality,
   getQualityProfile,
-  isAurralOwnedPath,
+  isUpgradableJob,
 } from "../../../services/qualityProfile.ts";
 import { readOnlyFolderPaths } from "../../../services/libraryFolders.ts";
 import { getLibraryTrackOwnershipBatch } from "../../../services/libraryQueryService.ts";
@@ -105,7 +105,7 @@ function getAccessibleManualSearchJob(
     if (
       job.status !== "done" ||
       job.upgradeForJobId ||
-      !isAurralOwnedPath(job.finalPath) ||
+      !isUpgradableJob(job) ||
       downloadTracker.findActiveUpgradeJob(job)
     ) {
       return null;
@@ -131,10 +131,11 @@ function toPublicJob(
     finalPath,
     externalPath: _externalPath,
     cause: _cause,
+    libraryCopy: _libraryCopy,
     ...publicJob
   } = decorateJobQuality(job, profile, readOnlyRoots);
   const streamFormat = finalPath ? path.extname(finalPath).slice(1).toLowerCase() : "";
-  return { ...publicJob, streamFormat: streamFormat || null };
+  return { ...publicJob, albumName: shownAlbumName(job), streamFormat: streamFormat || null };
 }
 
 function trackArtwork(

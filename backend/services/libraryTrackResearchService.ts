@@ -1,6 +1,6 @@
 import path from "node:path";
 import { getLibraryForAlbumIds, getLibraryForTrackIds } from "./libraryQueryService.ts";
-import { isAurralOwnedPath } from "./qualityProfile.ts";
+import { isAurralOwnedPath, isUpgradableJob } from "./qualityProfile.ts";
 import { downloadTracker } from "./downloadJobs/downloadTracker.ts";
 
 function positiveInteger(value: unknown) {
@@ -34,7 +34,7 @@ export function resolveAurralOwnedTrackJob({
 
   const sourceJob = ownedFiles
     .flatMap((file) => downloadTracker.getDoneByFinalPath(file.resolvedPath))
-    .filter((job) => !job.upgradeForJobId && isAurralOwnedPath(job.finalPath))
+    .filter((job) => !job.upgradeForJobId && isUpgradableJob(job))
     .sort(
       (left, right) =>
         Number(right.completedAt || right.createdAt || 0) -

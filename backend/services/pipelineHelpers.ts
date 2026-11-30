@@ -182,6 +182,7 @@ export async function recordPipelineJobSuccess({
       committedFinalPath,
       job.albumName || album,
       inPlace ? committedFinalPath : null,
+      { libraryCopy: false },
     ) === false
   )
     return false;

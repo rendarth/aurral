@@ -1,7 +1,11 @@
 import * as v from "valibot";
 import { lenientCount, lenientText } from "./integrationData.ts";
 import { audioContentType } from "./audioFileStream.ts";
-import { playlistJobEntries, staticPlaylistJobs } from "./playlists/playlistJobs.ts";
+import {
+  playlistJobEntries,
+  shownAlbumName,
+  staticPlaylistJobs,
+} from "./playlists/playlistJobs.ts";
 import { randomUUID } from "node:crypto";
 import type { RequestUser } from "../middleware/requestUser.ts";
 import { dbOps, userOps } from "../db/helpers/index.ts";
@@ -626,7 +630,7 @@ function toPlaylistSong(
     isDir: false,
     isVideo: false,
     title: job.trackName,
-    album: job.albumName || "Unknown Album",
+    album: shownAlbumName(job) || "Unknown Album",
     artist: artist.name,
     artistId: artist.id,
     albumArtists: [artist],

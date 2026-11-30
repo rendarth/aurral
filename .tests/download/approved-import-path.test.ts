@@ -280,6 +280,9 @@ test("approving a reviewed download commits it inside the managed playlist libra
     playlistId,
   );
   assert.ok(jobId != null);
+  downloadTracker.setDone(jobId, "/music/Artist/Best Of/Track.flac", "Album", null, {
+    libraryCopy: true,
+  });
   downloadTracker.setBlocked(jobId, "blocked-duration-mismatch", sourcePath);
 
   const response = await fetch(`${baseUrl}/jobs/${jobId}/approve`, { method: "POST" });
@@ -289,6 +292,11 @@ test("approving a reviewed download commits it inside the managed playlist libra
   assert.equal(response.status, 200, JSON.stringify(payload));
   assert.equal(payload.path, expectedPath);
   assert.equal(downloadTracker.getJob(jobId)?.finalPath, expectedPath);
+  assert.equal(
+    downloadTracker.getJob(jobId)?.libraryCopy,
+    false,
+    "a download is the job's own file",
+  );
   await scanConfiguredLibrary({ includeReadOnly: false, changedPaths: [expectedPath] });
   assert.deepEqual(db.prepare("SELECT name FROM library_artists WHERE mbid = ?").all(artistMbid), [
     { name: "Artist" },

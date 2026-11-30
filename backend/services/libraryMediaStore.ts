@@ -2896,12 +2896,13 @@ const indexedLibraryFileStmt = db.prepare<
   Pick<LibraryMediaFilesRow, "path" | "quality_json" | "available"> & {
     artistName: string | null;
     artistMbid: string | null;
+    albumName: string | null;
     albumMbid: string | null;
     trackMbid: string | null;
   }
 >(`
   SELECT media.path, media.quality_json, media.available,
-    artist.name AS artistName, artist.mbid AS artistMbid,
+    artist.name AS artistName, artist.mbid AS artistMbid, album.title AS albumName,
     COALESCE(NULLIF(album.release_group_mbid, ''), album.mbid) AS albumMbid,
     track.mbid AS trackMbid
   FROM library_media_files AS media

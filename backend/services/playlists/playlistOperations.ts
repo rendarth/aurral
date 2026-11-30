@@ -22,13 +22,15 @@ import {
   tracksShareMembership,
 } from "./playlistTracks.ts";
 import {
+  copyServes,
   fileExists,
+  nameCopy,
   removePlaylistFileIfUnshared,
   reuseTrackForPlaylist,
 } from "../downloadJobs/fileReuse.ts";
 import { downloadTracker } from "../downloadJobs/downloadTracker.ts";
 import { resolveAurralOwnedTrackJob } from "../libraryTrackResearchService.ts";
-import { classifyLibraryFileQuality, isAurralOwnedPath } from "../qualityProfile.ts";
+import { classifyLibraryFileQuality, isUpgradableJob } from "../qualityProfile.ts";
 import { playlistManager } from "./playlistManager.ts";
 import { isAnyDownloadSourceConfigured } from "../downloadSourceService.ts";
 import { downloadWorker } from "../downloadJobs/downloadWorker.ts";
@@ -203,7 +205,7 @@ const linkIndexedFiles = async (tracks: unknown, ownerUserId: unknown) => {
   const libraryJobsByPath = new Map(
     downloadTracker
       .getAll()
-      .filter((job) => job.playlistType === "library" && job.status === "done")
+      .filter((job) => job.playlistType === "library" && job.status === "done" && !job.libraryCopy)
       .map((job) => [job.finalPath, job] as const),
   );
   const linked: unknown[] = [];
@@ -596,10 +598,14 @@ function matchCurrentTracks(
       const match = byKey.get(key(track))?.find((candidate) => {
         const current = unused.get(candidate);
         if (!current || recordingsConflict(current, track)) return false;
-        return !recordingsConflict(downloadTracker.getJob(current.canonicalJobId), track);
+        const job = downloadTracker.getJob(current.canonicalJobId);
+        return !recordingsConflict(job, track) && (!job || copyServes(job, track));
       });
       if (match === undefined) return;
-      assigned.set(index, unused.get(match)!);
+      const current = unused.get(match)!;
+      assigned.set(index, current);
+      const job = downloadTracker.getJob(current.canonicalJobId);
+      if (job) nameCopy(job, track);
       unused.delete(match);
     });
   }
@@ -762,7 +768,7 @@ async function researchPlaylistTrack({ playlistId, jobId }: OperationPayload = {
     return { alreadyProcessing: true };
   }
   const previousFinalPath = job.finalPath;
-  if (job.status === "done" && isAurralOwnedPath(job.finalPath)) {
+  if (job.status === "done" && isUpgradableJob(job)) {
     const replacementJobId = downloadTracker.addReplacementSearchJob(job);
     if (!replacementJobId) {
       return { alreadyProcessing: true };

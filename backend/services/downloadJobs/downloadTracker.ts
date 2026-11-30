@@ -417,6 +417,7 @@ function rowToJob(row: DownloadJobsRow) {
     finalPath: row.final_path,
     externalPath: row.external_path || null,
     reusedLibraryFile: row.reused_library_file === 1,
+    libraryCopy: row.library_copy === 1,
     startedByPlaylist: row.started_by_playlist || null,
     cause: storedCause(row),
     error: row.error,
@@ -562,6 +563,7 @@ const updateStmt = db.prepare(`
       reused_library_file = ?,
       cause = ?,
       cause_playlist_id = ?,
+      library_copy = ?,
       retry_cycle = CASE WHEN ? = 1 THEN retry_cycle ELSE 0 END,
       queue_rank = CASE WHEN ? = 1 THEN queue_rank ELSE 0 END
   WHERE id = ?
@@ -1443,6 +1445,7 @@ export class DownloadTracker {
       job.reusedLibraryFile ? 1 : 0,
       job.cause?.kind ?? null,
       job.cause?.playlistId ?? null,
+      job.libraryCopy ? 1 : 0,
       keepQueueOrder,
       keepQueueOrder,
       job.id,
@@ -1497,6 +1500,7 @@ export class DownloadTracker {
       finalPath: null,
       externalPath: null,
       reusedLibraryFile: false,
+      libraryCopy: false,
       startedByPlaylist: options.startedByPlaylist ?? null,
       cause: options.cause ?? null,
       error: null,
@@ -1513,7 +1517,9 @@ export class DownloadTracker {
     const sourcePath = String(finalPath || "").trim();
     if (!sourcePath) return null;
     const resolvedPath = path.resolve(sourcePath);
-    const existing = this.getDoneByFinalPath(resolvedPath).find((job) => !job.upgradeForJobId);
+    const existing = this.getDoneByFinalPath(resolvedPath).find(
+      (job) => !job.upgradeForJobId && !job.libraryCopy,
+    );
     if (existing) return existing;
 
     const id = this.addJob(
@@ -1546,7 +1552,7 @@ export class DownloadTracker {
   }
 
   addUpgradeJob(sourceJob: DownloadJob | null | undefined) {
-    if (!sourceJob?.id || sourceJob.status !== "done") return null;
+    if (!sourceJob?.id || sourceJob.status !== "done" || sourceJob.libraryCopy) return null;
     if (this.findActiveUpgradeJob(sourceJob)) return null;
     const playlistId = sourceJob.playlistId || sourceJob.playlistType;
     const id = this.addJob(sourceJob, "quality-upgrade", {
@@ -1573,7 +1579,7 @@ export class DownloadTracker {
   }
 
   addReplacementSearchJob(sourceJob: DownloadJob | null | undefined) {
-    if (!sourceJob?.id || sourceJob.status !== "done") return null;
+    if (!sourceJob?.id || sourceJob.status !== "done" || sourceJob.libraryCopy) return null;
     if (this.findActiveUpgradeJob(sourceJob)) return null;
     const playlistId = sourceJob.playlistId || sourceJob.playlistType;
     const id = this.addJob(sourceJob, "quality-upgrade", {
@@ -1904,7 +1910,11 @@ export class DownloadTracker {
     finalPath: string,
     albumName: string | null | undefined = null,
     externalPath: string | null = null,
-    { reusedLibraryFile, quality }: { reusedLibraryFile?: boolean; quality?: QualityUpdate } = {},
+    {
+      reusedLibraryFile,
+      libraryCopy,
+      quality,
+    }: { reusedLibraryFile?: boolean; libraryCopy?: boolean; quality?: QualityUpdate } = {},
   ) {
     const job = this.getJob(id);
     if (!job || this._isCancelledAlbumJob(job)) return false;
@@ -1917,6 +1927,7 @@ export class DownloadTracker {
     job.finalPath = path.resolve(finalPath);
     job.externalPath = externalPath ?? null;
     if (reusedLibraryFile !== undefined) job.reusedLibraryFile = reusedLibraryFile === true;
+    if (libraryCopy !== undefined) job.libraryCopy = libraryCopy;
     if (quality) this._applyQuality(job, quality);
     const safeAlbum = String(albumName || "").trim();
     if (safeAlbum) {

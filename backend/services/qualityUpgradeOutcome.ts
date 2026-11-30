@@ -2,7 +2,7 @@ import fs from "fs/promises";
 import path from "path";
 import { logger, safeLogDiagnostic } from "./logger.ts";
 import { downloadTracker } from "./downloadJobs/downloadTracker.ts";
-import { isAurralOwnedPath, type QualityJob } from "./qualityProfile.ts";
+import { isUpgradableJob, type QualityJob } from "./qualityProfile.ts";
 import type { classifyAudioQuality } from "./qualityProfileModel.ts";
 import { flowPlaylistConfig } from "./playlists/flowPlaylistConfig.ts";
 import { recordTrackJobActivity } from "./aurralHistoryService.ts";
@@ -72,7 +72,7 @@ export async function finalizeQualityUpgradeSuccess(
   };
   let upgradedPath = finalPath;
   let replaced = false;
-  if (oldPath !== finalPath && isAurralOwnedPath(oldPath)) {
+  if (oldPath !== finalPath && isUpgradableJob(original)) {
     await fs.rm(oldPath, { force: true }).catch(() => {});
     upgradedPath = await takeReplacedFileName(oldPath, finalPath);
     await keepReplacedSidecars(oldPath, upgradedPath);

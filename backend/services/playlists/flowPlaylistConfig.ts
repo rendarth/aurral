@@ -640,6 +640,12 @@ export const flowPlaylistConfig = {
       .map((playlist) => playlist.id);
   },
 
+  getEntriesUsingJob(jobId: string) {
+    return getStoredStaticPlaylists().flatMap(({ tracks }) =>
+      tracks.filter(({ canonicalJobId }) => canonicalJobId === jobId),
+    );
+  },
+
   getStaticPlaylistsForUser(user: AccessUser) {
     return getStoredStaticPlaylists().filter((playlist) =>
       this.canUserAccessStaticPlaylist(user, playlist),

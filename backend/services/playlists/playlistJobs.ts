@@ -1,6 +1,10 @@
-import { downloadTracker } from "../downloadJobs/downloadTracker.ts";
+import { downloadTracker, type DownloadJob } from "../downloadJobs/downloadTracker.ts";
+import { getIndexedLibraryFile } from "../libraryMediaStore.ts";
 import { flowPlaylistConfig } from "./flowPlaylistConfig.ts";
 import { orderJobsByPlaylistTracks, type PlaylistTrackInput } from "./playlistTracks.ts";
+
+export const shownAlbumName = ({ albumName, libraryCopy, finalPath }: DownloadJob) =>
+  albumName || (libraryCopy && finalPath && getIndexedLibraryFile(finalPath)?.albumName) || null;
 
 export function staticPlaylistJobs(playlist: { tracks?: PlaylistTrackInput[] } | null | undefined) {
   const ids = [
